@@ -200,6 +200,7 @@ Further information is available from the project
 - `kali` (Kali)
 - `kdeneon` (KDE Neon)
 - `kolibrios` (KolibriOS)
+- `libernt` (LiberNT)
 - `linuxlite` (Linux Lite)
 - `linuxmint` (Linux Mint)
 - `lmde` (Linux Mint Debian Edition)

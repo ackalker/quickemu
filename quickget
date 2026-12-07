@@ -76,6 +76,7 @@ function os_info() {
         kdeneon)          INFO="KDE Neon|-|https://neon.kde.org/|Latest and greatest of KDE community software packaged on a rock-solid base.";;
         kolibrios)        INFO="KolibriOS|-|https://kolibrios.org/en/|Tiny yet incredibly powerful and fast operating system.";;
         kubuntu)          INFO="Kubuntu|-|https://kubuntu.org/|Free, complete, and open-source alternative to Microsoft Windows and Mac OS X which contains everything you need to work, play, or share.";;
+        libernt)          INFO="LiberNT|-|https://libernt.com/|A free NT operating system, built out of love for the NT architecture. Windows 11 compatible.";;
         linuxlite)        INFO="Linux Lite|-|https://www.linuxliteos.com/|Your first simple, fast and free stop in the world of Linux.";;
         linuxmint)        INFO="Linux Mint|-|https://linuxmint.com/|Designed to work out of the box and comes fully equipped with the apps most people need.";;
         lmde)             INFO="Linux Mint Debian Edition|-|https://www.linuxmint.com/download_lmde.php|Aims to be as similar as possible to Linux Mint, but without using Ubuntu. The package base is provided by Debian instead.";;
@@ -506,6 +507,7 @@ function os_support() {
     kdeneon \
     kolibrios \
     kubuntu \
+    libernt \
     linuxlite \
     linuxmint \
     lmde \
@@ -863,6 +865,14 @@ function releases_kolibrios() {
 
 function editions_kolibrios() {
     echo en_US ru_RU es_ES
+}
+
+function releases_libernt() {
+    # 'latest' is the current build on libernt.com, the tags are snapshots pinned
+    # in GitHub Releases, published until Oct 2026 and hopefully again
+    # Only the OS builds, other releases carry payload and source assets
+    #shellcheck disable=SC2046,SC2005
+    echo latest $(web_pipe "https://api.github.com/repos/LiberNT/LiberNT/releases?per_page=100" | jq -r '.[].tag_name' | grep '^nt10\.0' | head -n 20)
 }
 
 function releases_linuxlite() {
@@ -1315,6 +1325,12 @@ function arch_fedora() {
     esac
 }
 
+function arch_libernt() {
+    # shortcut: amd64 only. quickemu's arm64 guests offer virtio-blk disks, which LiberNT
+    # has no driver for, so Setup lists no disk. Add arm64 with an NVMe disk instead.
+    echo "amd64"
+}
+
 function arch_ubuntu-server() {
     echo "amd64 arm64"
 }
@@ -1686,6 +1702,9 @@ function make_vm_config() {
         freebsd|ghostbsd)
             GUEST="freebsd"
             IMAGE_TYPE="iso";;
+        libernt)
+            GUEST="libernt"
+            IMAGE_TYPE="iso";;
         haiku)
             GUEST="haiku"
             IMAGE_TYPE="iso";;
@@ -1806,6 +1825,10 @@ EOF
                 case ${EDITION} in
                     education64|edulite64) echo "disk_size=\"32G\"" >> "${CONF_FILE}";;
                 esac;;
+            libernt)
+                # LiberNT boots on UEFI firmware, so quickemu's efi default applies
+                echo "disk_size=\"32G\"" >> "${CONF_FILE}"
+                ;;
             reactos)
                 echo "boot=\"legacy\"" >> "${CONF_FILE}"
                 echo "disk_size=\"12G\"" >> "${CONF_FILE}"
@@ -2346,6 +2369,29 @@ function get_kolibrios() {
     local URL="http://builds.kolibrios.org/${EDITION}"
     HASH=$(web_pipe "${URL}/sha256sums.txt" | grep "${ISO}" | cut -d' ' -f1)
     echo "${URL}/${ISO} ${HASH}"
+}
+
+function get_libernt() {
+    local HASH=""
+    local URL=""
+    if [ "${RELEASE}" == "latest" ]; then
+        # libernt.com relays the current CI build and its sha256. Names unknown to
+        # the relay 302 to the releases page, so take the name from the page itself.
+        local PAGE=""
+        local ISO=""
+        PAGE="$(web_pipe "https://libernt.com/download/")"
+        ISO="$(echo "${PAGE}" | grep -oE '(LiberNT|bootcd)-clang-amd64-release-[0-9a-f]+\.iso' | head -n 1)"
+        HASH="$(echo "${PAGE}" | grep -oE "[0-9a-f]{64}  ${ISO}" | cut -d' ' -f1)"
+        if [ -z "${ISO}" ] || [ -z "${HASH}" ]; then
+            echo "ERROR! Unable to find the current LiberNT build on libernt.com"
+            exit 1
+        fi
+        echo "https://libernt.com/download/go/${ISO} ${HASH}"
+        return
+    fi
+    # The boot CD is published as a zip holding bootcd.iso
+    URL="$(web_pipe "https://api.github.com/repos/LiberNT/LiberNT/releases/tags/${RELEASE}" | jq -r --arg arch "${ARCH}" '.assets[].browser_download_url | select(test("bootcd-iso-.+-" + $arch + "-"))')"
+    echo "${URL} ${HASH}"
 }
 
 function get_linuxlite() {
@@ -3901,6 +3947,13 @@ function create_vm() {
                     ISO="$(ls -1 "${VM_PATH}/"*.iso)"
                     ISO="$(basename "${ISO}")"
                 fi
+            fi;;
+        libernt)
+            if [[ ${ISO} = *".zip"* ]]; then
+                unzip -qo "${VM_PATH}/${ISO}" -d "${VM_PATH}"
+                rm -f "${VM_PATH}/${ISO}"
+                ISO="$(ls -1 "${VM_PATH}/"*.iso)"
+                ISO="$(basename "${ISO}")"
             fi;;
         reactos)
             if [[ ${ISO} = *".zip"* ]]; then
